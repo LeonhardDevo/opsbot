@@ -8,6 +8,11 @@ approved, effective documents, cites the source, refuses honestly when unsure an
 manager. From the same chat an employee can report an incident that is routed to the responsible manager.
 Managers work in a bilingual web admin (Russian and English, light and dark themes).
 
+This repository is a demo of the product: after `npm run setup` it runs without any third-party keys, on
+seeded demo data and fake/mock drivers (billing `fake`, AI provider `mock`, Telegram mode `disabled`). The
+real Stripe, YooKassa, Telegram and LLM drivers are switched on in the configuration once their driver and
+keys are set (see [Environment variables](#environment-variables)).
+
 Product scope and roadmap: [`docs/PLAN.md`](docs/PLAN.md). Shared platform rules: [`PLATFORM.md`](PLATFORM.md).
 Domain model and service contracts: [`docs/DOMAIN_CONTRACT.md`](docs/DOMAIN_CONTRACT.md), architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -27,6 +32,8 @@ Domain model and service contracts: [`docs/DOMAIN_CONTRACT.md`](docs/DOMAIN_CONT
 - [Production images](#production-images)
 - [Troubleshooting on Windows](#troubleshooting-on-windows)
 - [Project structure](#project-structure)
+- [Shared foundation and what is specific to OpsBot](#shared-foundation-and-what-is-specific-to-opsbot)
+- [License](#license)
 
 ## Architecture
 
@@ -164,7 +171,7 @@ Existing valid values are **never rotated**; placeholders such as `…change-me`
 | `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET` (web) | empty | real Stripe test or live keys; `php artisan billing:sync-stripe` creates products, prices (`lookup_key = opsbot_<plan>_<interval>_<currency>`) and the customer portal |
 | `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY`, `YOOKASSA_RECEIPTS` (web) | empty, `false` | YooKassa for RU workspaces: first payment saves the card, the worker charges renewals; 54-FZ receipts when enabled |
 | `LEGAL_*` (web) | placeholders | operator details used in the legal documents under `resources/legal/{en,ru}`; `LEGAL_REVIEWED=true` hides the template banner |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_MODE` (worker) | empty, `polling` | without a token the bot runs offline (calls captured, `/dev/telegram/update` works) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_MODE` (worker) | empty; `disabled` in dev `.env.example`, `polling` when unset | without a token the bot runs offline (calls captured, `/dev/telegram/update` works) |
 | `DEV_ROUTES` (worker) | `1` in dev | enables `/dev/telegram/*`; ignored in production |
 | `AI_PROVIDER` (ai) | `mock` | `anthropic`, `openai`, `deepseek`, `openrouter`, `nvidia`, `opencode-zen`, `opencode-go`, `ollama`; keys via env or the admin UI |
 | `EMBEDDINGS_PROVIDER` (ai) | `hash` in dev `.env.example`; `local` when unset / in production | `local` (fastembed, multilingual 384-d model, RU + EN), `openai-compatible`, `hash` (deterministic, offline, used by tests/CI/e2e) |
@@ -185,7 +192,7 @@ Production env files live in `infra/env/` (see [Production images](#production-i
 
 ### End-to-end suite (`e2e/`)
 
-- **Projects:** `chromium-{en,ru}-{light,dark}` plus `chromium-mobile-ru-dark`. Journeys tagged `@flow`
+- **Projects:** `chromium-{en,ru}-{light,dark}` plus `chromium-mobile-ru-dark` and `chromium-mobile-en-light`. Journeys tagged `@flow`
   (register → onboarding → dashboard, invite → accept, knowledge upload → indexed → assistant answer with a
   citation, Telegram linking through the worker dev route, fake checkout → active subscription, AI admin
   key + connection test, audit log) run in `en-light` and `ru-dark`; `@visual` specs (landing, preferences,
@@ -309,6 +316,47 @@ third-party action is pinned to a full commit SHA (the tag is in the trailing co
 └─ .github/workflows/ci.yml
 ```
 
+## Shared foundation and what is specific to OpsBot
+
+OpsBot is one of three products built on a common foundation, together with
+[PayFlow Guard](https://github.com/LeonhardDevo/payflow-guard) and
+[ScamPause Business](https://github.com/LeonhardDevo/scampause-business). The foundation (the rules, contracts
+and base code the three products have in common) is described in [`PLATFORM.md`](PLATFORM.md).
+
+From the shared foundation:
+
+- repository layout and tooling: `scripts/` (setup, dev, test, lint, doctor, env-sync), `infra/`, the two
+  compose files, the CI workflow and the Playwright harness in `e2e/` (`fixtures.ts`, `support/`, `selftest/`);
+- service contracts: HMAC-signed internal HTTP and the transactional outbox (`apps/web/app/Internal`,
+  `apps/web/app/Outbox`, `apps/worker/src/outbox`, `contracts/outbox`);
+- web application base: authentication, workspaces and tenancy, audit log, two locales and two themes
+  (`apps/web/app/Workspaces`, `apps/web/app/Tenancy`, `apps/web/app/Audit`, `apps/web/app/Locale`);
+- billing, legal and privacy: plans and limits, Stripe and YooKassa gateways with a fake driver, legal
+  documents, data export and deletion (`apps/web/app/Billing`, `apps/web/app/Legal`, `apps/web/app/Privacy`);
+- worker base and the AI contract: BullMQ queues, e-mail delivery and webhook ingress (`apps/worker/src/queues`,
+  `apps/worker/src/mail`, `apps/worker/src/http`), the `/v1` AI API and the LLM provider manager
+  (`apps/ai/app/api`, `apps/ai/app/providers`).
+
+Specific to OpsBot:
+
+- domain code in `apps/web/app/Domain/Opsbot`, `apps/web/app/Http/Controllers/Opsbot` and
+  `apps/web/routes/opsbot.php`: document approval lifecycle, departments and role-based visibility,
+  Telegram-only employees, incidents, tasks with reminders, escalation of unanswered questions, analytics;
+- one Telegram bot per company: the multi-bot registry and bot verification
+  (`apps/worker/src/bot/botRegistry.ts`, `apps/worker/src/telegram/`) and the bot flows in
+  `apps/worker/src/bot/modules/opsbot`;
+- a dedicated FastAPI service for RAG (`apps/ai`; in `PLATFORM.md` only OpsBot has a Python service) with the
+  OpsBot agent tools and proposed actions (`apps/ai/app/tools`, `apps/ai/app/actions`);
+- signed, expiring source links for citations (`apps/web/routes/share.php`) and the Cleaning starter pack
+  (`apps/web/resources/starter-packs/cleaning`);
+- product documents and brand: `docs/PLAN.md`, `docs/DOMAIN_CONTRACT.md`, `docs/ARCHITECTURE.md`, `docs/adr/`,
+  `design-system/opsbot/`.
+
+## License
+
+Released under the MIT License, see [`LICENSE`](LICENSE). Components adapted from Inspira UI keep their own MIT
+notice in `apps/web/resources/js/components/fx/LICENSE-inspira-ui.txt`.
+
 ---
 
 ## Русский
@@ -321,6 +369,11 @@ third-party action is pinned to a full commit SHA (the tag is in the trailing co
 неуверенности и передаёт вопрос менеджеру. Из того же чата сотрудник может сообщить об инциденте — он
 сразу попадает к ответственному менеджеру. Менеджеры работают в двуязычной веб-админке (русский и
 английский, светлая и тёмная темы).
+
+Этот репозиторий — демо-версия продукта: после `npm run setup` он работает без сторонних ключей, на
+демо-данных и фейковых/mock-драйверах (биллинг `fake`, AI-провайдер `mock`, режим Telegram `disabled`).
+Настоящие драйверы Stripe, ЮKassa, Telegram и LLM включаются в конфигурации, когда заданы драйвер и ключи
+(см. [«Переменные окружения»](#переменные-окружения)).
 
 Продукт и план: [`docs/PLAN.md`](docs/PLAN.md). Общие правила платформы: [`PLATFORM.md`](PLATFORM.md).
 
@@ -390,8 +443,9 @@ Bash тоже работает: `bash scripts/setup.sh`). Скрипт идем�
 шифрования API-ключей провайдеров в ai), `QUEUE_DASHBOARD_PASSWORD` и `TELEGRAM_WEBHOOK_SECRET` (worker)
 генерируются один раз. Уже заданные корректные значения **никогда не перегенерируются**, заглушки вида
 `…change-me` заменяются. Основные переключатели: `BILLING_DRIVER=fake|market|stripe|yookassa` (`market` — по стране
-пространства: Россия → ЮKassa в рублях, остальные → Stripe), `TELEGRAM_BOT_TOKEN` (без
-токена бот работает офлайн), `AI_PROVIDER=mock|anthropic|openai|…`, `EMBEDDINGS_PROVIDER=local|openai-compatible|hash`,
+пространства: Россия → ЮKassa в рублях, остальные → Stripe), `TELEGRAM_BOT_TOKEN` и `TELEGRAM_MODE` (без
+токена бот работает офлайн; в dev-шаблоне `.env.example` режим `disabled`, без переменной — `polling`),
+`AI_PROVIDER=mock|anthropic|openai|…`, `EMBEDDINGS_PROVIDER=local|openai-compatible|hash`,
 `RAG_MIN_CONFIDENCE` (ниже порога ассистент честно отказывается отвечать).
 
 ### Тестирование
@@ -399,7 +453,7 @@ Bash тоже работает: `bash scripts/setup.sh`). Скрипт идем�
 `npm run test:web` (Pest на `opsbot_test` + Vitest фронтенда), `npm run test:worker` (Vitest), `npm run test:ai` (pytest с hash-эмбеддингами
 и mock-LLM), `npm run test:scripts`, `npm run e2e` (Playwright + axe).
 
-E2E: проекты `chromium-{en,ru}-{light,dark}` и мобильный `chromium-mobile-ru-dark`. Сценарии `@flow`
+E2E: проекты `chromium-{en,ru}-{light,dark}` и мобильные `chromium-mobile-ru-dark` и `chromium-mobile-en-light`. Сценарии `@flow`
 (регистрация → онбординг → дашборд, приглашение → принятие, загрузка документа → индексация → ответ
 ассистента со ссылкой, привязка Telegram через dev-маршрут worker, фейковая оплата → активная подписка,
 админка AI: ключ показывается как `…last4`, проверка соединения, журнал аудита) идут в `en-light` и `ru-dark`;
@@ -471,3 +525,45 @@ Python 3.12 с Tesseract `rus`+`eng`). Запуск: `npm run env:sync -- --prod
 
 См. английский раздел [Project structure](#project-structure): `apps/web`, `apps/worker`, `apps/ai`, `e2e/`,
 `infra/`, `scripts/`, `docs/`, `design-system/`, `docker-compose*.yml`, `.github/workflows/ci.yml`.
+
+### Общая основа и специфика OpsBot
+
+OpsBot — один из трёх продуктов на общей основе, вместе с
+[PayFlow Guard](https://github.com/LeonhardDevo/payflow-guard) и
+[ScamPause Business](https://github.com/LeonhardDevo/scampause-business). Основа (общие для трёх продуктов
+правила, контракты и базовый код) описана в [`PLATFORM.md`](PLATFORM.md).
+
+Из общей основы:
+
+- структура репозитория и инструменты: `scripts/` (setup, dev, test, lint, doctor, env-sync), `infra/`, оба
+  compose-файла, CI и обвязка Playwright в `e2e/` (`fixtures.ts`, `support/`, `selftest/`);
+- контракты между сервисами: внутренний HTTP с HMAC-подписью и транзакционный outbox (`apps/web/app/Internal`,
+  `apps/web/app/Outbox`, `apps/worker/src/outbox`, `contracts/outbox`);
+- база веб-приложения: аутентификация, рабочие пространства и изоляция данных, журнал аудита, два языка и две
+  темы (`apps/web/app/Workspaces`, `apps/web/app/Tenancy`, `apps/web/app/Audit`, `apps/web/app/Locale`);
+- биллинг, юридические документы и приватность: тарифы и лимиты, шлюзы Stripe и ЮKassa с фейковым драйвером,
+  юридические документы, экспорт и удаление данных (`apps/web/app/Billing`, `apps/web/app/Legal`,
+  `apps/web/app/Privacy`);
+- база worker и контракт AI: очереди BullMQ, отправка почты и приём вебхуков (`apps/worker/src/queues`,
+  `apps/worker/src/mail`, `apps/worker/src/http`), AI API `/v1` и менеджер LLM-провайдеров
+  (`apps/ai/app/api`, `apps/ai/app/providers`).
+
+Специфика OpsBot:
+
+- доменный код в `apps/web/app/Domain/Opsbot`, `apps/web/app/Http/Controllers/Opsbot` и
+  `apps/web/routes/opsbot.php`: жизненный цикл утверждения документов, отделы и видимость по ролям, сотрудники
+  только в Telegram, инциденты, задачи с напоминаниями, эскалация вопросов без ответа, аналитика;
+- отдельный Telegram-бот у каждой компании: реестр ботов и проверка бота
+  (`apps/worker/src/bot/botRegistry.ts`, `apps/worker/src/telegram/`) и сценарии бота в
+  `apps/worker/src/bot/modules/opsbot`;
+- отдельный сервис FastAPI для RAG (`apps/ai`; по `PLATFORM.md` сервис на Python есть только у OpsBot) с
+  инструментами агента OpsBot и предлагаемыми действиями (`apps/ai/app/tools`, `apps/ai/app/actions`);
+- подписанные ссылки на источник с ограниченным сроком действия (`apps/web/routes/share.php`) и стартовый
+  пакет для клининга (`apps/web/resources/starter-packs/cleaning`);
+- документы продукта и бренд: `docs/PLAN.md`, `docs/DOMAIN_CONTRACT.md`, `docs/ARCHITECTURE.md`, `docs/adr/`,
+  `design-system/opsbot/`.
+
+### Лицензия
+
+Проект распространяется по лицензии MIT, см. [`LICENSE`](LICENSE). Компоненты, адаптированные из Inspira UI,
+сохраняют собственное уведомление MIT в `apps/web/resources/js/components/fx/LICENSE-inspira-ui.txt`.
