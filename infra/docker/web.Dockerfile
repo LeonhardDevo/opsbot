@@ -8,7 +8,7 @@ FROM ${COMPOSER_IMAGE} AS composer
 FROM ${NODE_IMAGE} AS node
 
 FROM ${FRANKENPHP_IMAGE} AS base
-RUN install-php-extensions pdo_pgsql pgsql redis intl zip gd bcmath opcache pcntl exif \
+RUN install-php-extensions pdo_pgsql pgsql redis-6.3.0 intl zip gd bcmath opcache pcntl exif \
     && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 COPY infra/docker/web/php.ini "$PHP_INI_DIR/conf.d/zz-app.ini"
 WORKDIR /app

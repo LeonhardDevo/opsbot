@@ -28,6 +28,7 @@ it('encodes the task state machine', function (TaskStatus $from, bool $assignee,
 ]);
 
 it('creates tasks on the web for managers with due dates in the workspace timezone', function (): void {
+    CarbonImmutable::setTestNow('2026-10-22 12:00:00');
     [$manager, $workspace] = $this->signInMember(WorkspaceRole::Manager);
     $workspace->forceFill(['timezone' => 'Europe/Moscow'])->save();
     [$employee] = $this->member(WorkspaceRole::Employee, $workspace, ['locale' => 'ru']);
